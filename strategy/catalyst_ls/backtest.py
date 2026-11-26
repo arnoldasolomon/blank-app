@@ -171,7 +171,8 @@ def run(screener: Screener, opens: pd.DataFrame, closes: pd.DataFrame, cfg: dict
             pending = (tgt_long, tgt_short, cand_map, exit_reasons)
             if day in signal_days:
                 signals.append({"date": day, "long_candidates": len(longs), "short_candidates": len(shorts),
-                                "target_long": tgt_long, "target_short": tgt_short})
+                                "target_long": tgt_long, "target_short": tgt_short,
+                                "funnel": dict(screener.last_funnel)})
                 if log:
                     log(f"{day.date()} longs={len(longs)} shorts={len(shorts)} -> L{tgt_long} S{tgt_short}")
 

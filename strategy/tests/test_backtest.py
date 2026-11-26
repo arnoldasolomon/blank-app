@@ -25,7 +25,7 @@ def test_pair_opens_together_after_weekly_signal(cfg):
     long, short = by[("AAA", "long")], by[("BBB", "short")]
     assert long.entry_date == short.entry_date
     signal_day = idx[idx < long.entry_date][-1]
-    assert signal_day.dayofweek == 4                 # Friday signal
+    assert signal_day.day_of_week == 4                 # Friday signal
     assert long.entry_date > idx[GAP]                # never before the short setup existed
     assert long.notional == short.notional == 1000
     assert {t.ticker for t in res.trades} == {"AAA", "BBB"}   # fillers never qualify

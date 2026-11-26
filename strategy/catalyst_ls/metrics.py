@@ -87,6 +87,64 @@ def report(result, benchmarks: dict[str, pd.Series], rf: pd.Series | float, cfg:
         if len(both) > 20 and both.iloc[:, 1].var() > 0:
             beta = both.cov().iloc[0, 1] / both.iloc[:, 1].var()
             lines += ["", f"Beta to {next(iter(benchmarks))}: {beta:.2f}; correlation {both.corr().iloc[0, 1]:.2f}"]
+    funnel = funnel_markdown(result.signals)
+    if funnel:
+        lines += ["", funnel]
+    return "\n".join(lines) + "\n"
+
+
+FUNNEL_LABELS = {
+    "universe": "In the universe that week",
+    "has_price": "Has a Yahoo price",
+    "has_fundamentals": "Has current SEC fundamentals",
+    "size_and_liquidity": "Passes market cap and liquidity floor",
+    "long_revenue_rule": "Long: revenue growth rule (alone)",
+    "long_eps_rule": "Long: EPS growth rule (alone)",
+    "long_cash_rules": "Long: cash-flow and net-cash rules (alone)",
+    "long_drawdown_rule": "Long: 15%+ below 52-week high (alone)",
+    "long_growth": "Long: revenue and EPS both pass",
+    "long_growth_cash": "Long: growth and cash rules pass",
+    "long_setup": "Long: all rules incl. drawdown",
+    "long_with_catalyst": "Long: setup plus catalyst (candidate)",
+    "short_revenue_slowing": "Short: revenue slowing (alone)",
+    "short_eps_falling": "Short: EPS falling (alone)",
+    "short_cash_flow": "Short: cash flow negative/worsening (alone)",
+    "short_debt_rising": "Short: debt rising (alone)",
+    "short_deterioration": "Short: 2+ deterioration signals",
+    "short_runup_rule": "Short: run-up rule (alone)",
+    "short_setup": "Short: deterioration plus run-up",
+    "short_with_catalyst": "Short: setup plus catalyst (candidate)",
+}
+
+
+def funnel_summary(signals: list[dict]) -> tuple[pd.DataFrame, dict]:
+    """Average names passing each gate per week, and the share of weeks with at least one."""
+    rows = [s["funnel"] for s in signals if s.get("funnel")]
+    if not rows:
+        return pd.DataFrame(), {}
+    df = pd.DataFrame(rows).fillna(0)
+    table = pd.DataFrame({"avg_per_week": df.mean(), "weeks_with_any": (df > 0).mean()})
+    table = table.loc[[k for k in FUNNEL_LABELS if k in table.index]]
+    both = sum(1 for s in signals if s["long_candidates"] > 0 and s["short_candidates"] > 0)
+    summary = {
+        "weeks": len(signals),
+        "weeks_with_long": sum(1 for s in signals if s["long_candidates"] > 0),
+        "weeks_with_short": sum(1 for s in signals if s["short_candidates"] > 0),
+        "weeks_with_both": both,
+    }
+    return table, summary
+
+
+def funnel_markdown(signals: list[dict]) -> str:
+    table, s = funnel_summary(signals)
+    if table.empty:
+        return ""
+    lines = ["## Where candidates drop out", "",
+             f"{s['weeks']} weekly scans. Weeks with a long candidate: {s['weeks_with_long']}; with a short: "
+             f"{s['weeks_with_short']}; with both (a pair can open): **{s['weeks_with_both']}**.", "",
+             "| Gate | Avg names per week | Weeks with at least one |", "|---|---|---|"]
+    for k, r in table.iterrows():
+        lines.append(f"| {FUNNEL_LABELS[k]} | {r['avg_per_week']:.1f} | {r['weeks_with_any']:.0%} |")
     return "\n".join(lines) + "\n"
 
 

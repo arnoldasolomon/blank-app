@@ -498,6 +498,23 @@ const BIASES = [
   "Costs use placeholder CFD spread and financing rates, not your actual eToro/IG rates.",
   "Your discretionary final call is not modelled; this measures the rules only.",
 ];
+function funnelPanel(f) {
+  if (!f) return "";
+  const max = Math.max(...f.rows.map((r) => r.avg), 1);
+  return `<div class="panel"><h3>Where candidates drop out</h3>
+    <p class="ink2" style="font-size:13.5px;margin:4px 0 10px">${f.weeks} weekly scans. A long candidate in ${f.weeks_with_long} weeks, a short in ${f.weeks_with_short}, both (a pair can open) in <b>${f.weeks_with_both}</b>.</p>
+    <div class="tbl-wrap"><table class="data"><thead><tr><th>Gate</th><th class="r">Avg names / week</th><th></th><th class="r">Weeks with any</th></tr></thead><tbody>
+    ${f.rows.map((r) => `<tr><td>${esc(r.label)}</td><td class="r">${r.avg.toFixed(1)}</td><td style="width:30%"><div style="height:8px;border-radius:2px;background:var(${r.key.startsWith("short") ? "--short" : r.key.startsWith("long") ? "--long" : "--muted"});width:${Math.max(1, Math.sqrt(r.avg / max) * 100).toFixed(1)}%"></div></td><td class="r">${pct(r.share)}</td></tr>`).join("")}
+    </tbody></table></div><p class="muted" style="font-size:12.5px;margin-top:6px">Bar length uses a square-root scale so small counts stay visible.</p></div>`;
+}
+function diagnosePanel(rows) {
+  if (!rows || !rows.length) return "";
+  return `<div class="panel"><h3>Which rule is blocking trades</h3>
+    <p class="ink2" style="font-size:13.5px;margin:4px 0 10px">Each row relaxes one rule and re-runs the same backtest.</p>
+    <div class="tbl-wrap"><table class="data"><thead><tr><th>Variant</th><th class="r">Trades</th><th class="r">Long / short</th><th class="r">Weeks with a pair</th><th class="r">Total return</th><th class="r">Sharpe</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${esc(r.variant)}</td><td class="r">${r.trades}</td><td class="r">${r.long_trades} / ${r.short_trades}</td><td class="r">${r.weeks_with_both} of ${r.weeks}</td><td class="r">${spct(r.total_return)}</td><td class="r">${r.sharpe == null ? "n/a" : r.sharpe.toFixed(2)}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+}
 (function bt() {
   const b = DATA.backtest;
   const biases = `<div class="panel"><h3>Known biases</h3><ul class="concerns" style="margin-top:10px">${BIASES.map((x) => `<li class="ink2">${esc(x)}</li>`).join("")}</ul></div>`;
@@ -519,7 +536,7 @@ const BIASES = [
     <div class="panel"><h3>Growth of $100</h3><div class="legend" style="margin:8px 0">${names.map((n, i) => `<span><span class="swatch" style="background:var(${cols[i]})"></span>${esc(n)}</span>`).join("")}</div><div class="chart" id="eq"></div></div>
     <div class="panel tbl-wrap"><table class="data"><thead><tr><th></th><th class="r">Total</th><th class="r">CAGR</th><th class="r">Volatility</th><th class="r">Sharpe</th><th class="r">Sortino</th><th class="r">Max drawdown</th><th class="r">Calmar</th></tr></thead><tbody>
     ${Object.entries(b.stats).map(([k, s]) => `<tr><td>${esc(k)}</td><td class="r">${spct(s.total_return)}</td><td class="r">${spct(s.cagr)}</td><td class="r">${pct(s.volatility, 1)}</td><td class="r">${s.sharpe == null ? "n/a" : s.sharpe.toFixed(2)}</td><td class="r">${s.sortino == null ? "n/a" : s.sortino.toFixed(2)}</td><td class="r">${spct(s.max_drawdown)}</td><td class="r">${s.calmar == null ? "n/a" : s.calmar.toFixed(2)}</td></tr>`).join("")}
-    </tbody></table></div>` + biases;
+    </tbody></table></div>` + funnelPanel(b.funnel) + diagnosePanel(DATA.diagnose) + biases;
   lineChart($("#eq"), {series: names.slice(0, 4).map((n, i) => ({name: n, color: cssVar(cols[i]), points: b.curves[n]})), directLabels: true, height: 280,
     yfmt: (v, tip) => tip ? v.toFixed(1) : v.toFixed(0)});
 })();

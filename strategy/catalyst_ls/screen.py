@@ -10,6 +10,16 @@ from . import catalysts, fundamentals, rules
 from .universe import Universe
 
 
+# Per-week counts of names passing each gate (individual rules and cumulative stages).
+FUNNEL_KEYS = [
+    "universe", "has_price", "has_fundamentals", "size_and_liquidity",
+    "long_revenue_rule", "long_eps_rule", "long_cash_rules", "long_drawdown_rule",
+    "long_growth", "long_growth_cash", "long_setup", "long_with_catalyst",
+    "short_revenue_slowing", "short_eps_falling", "short_cash_flow", "short_debt_rising",
+    "short_deterioration", "short_runup_rule", "short_setup", "short_with_catalyst",
+]
+
+
 @dataclass
 class Candidate:
     ticker: str
@@ -45,32 +55,40 @@ class Screener:
         self.insider_fetch = insider_fetch
         self._insider_cache: dict[tuple[str, pd.Timestamp], list] = {}
         self._eligible_cache: tuple[pd.Timestamp, list] | None = None
+        self.eligible_stats: dict = {}
+        self.last_funnel: dict = {}
 
     # ---- per-name evaluation -------------------------------------------------
     def _eligible(self, date: pd.Timestamp):
         if self._eligible_cache is not None and self._eligible_cache[0] == date:
             return self._eligible_cache[1]
-        out = self._compute_eligible(date)
+        out, stats = self._compute_eligible(date)
         self._eligible_cache = (date, out)
+        self.eligible_stats = stats
         return out
 
     def _compute_eligible(self, date: pd.Timestamp):
         _, row = _row(self.feats, date)
+        stats = {"universe": 0, "has_price": 0, "has_fundamentals": 0, "size_and_liquidity": 0}
         if not row:
-            return []
+            return [], stats
         uc = self.cfg["universe"]
         out = []
         seen_cik: set[int] = set()
-        for t in sorted(self.u.members(date, self.cfg)):
+        members = sorted(self.u.members(date, self.cfg))
+        stats["universe"] = len(members)
+        for t in members:
             p = _price_dict(row, t)
             if p is None:
                 continue
             c = self.u.companies[t]
             if c.cik in seen_cik:
                 continue  # second share class of the same company (GOOG/GOOGL)
+            stats["has_price"] += 1
             m = fundamentals.asof(c.snapshots, date)
             if m is None:
                 continue
+            stats["has_fundamentals"] += 1
             mcap = m["shares"] * p["raw_close"] if pd.notna(m["shares"]) else np.nan
             p["market_cap"] = mcap
             if not (pd.notna(mcap) and mcap >= uc["min_market_cap"]):
@@ -79,7 +97,8 @@ class Screener:
                 continue
             seen_cik.add(c.cik)
             out.append((t, c, m.to_dict(), p))
-        return out
+        stats["size_and_liquidity"] = len(out)
+        return out, stats
 
     def runup_cutoff(self, eligible) -> float | None:
         rets = pd.Series([p["ret_runup"] for _, _, _, p in eligible], dtype=float).dropna()
@@ -105,8 +124,18 @@ class Screener:
         cc = self.cfg["catalysts"]
         growth = self._sector_growth_pct(eligible)
         longs, shorts = [], []
+        f = dict.fromkeys(FUNNEL_KEYS, 0) | dict(self.eligible_stats)
         for t, c, m, p in eligible:
             lv = rules.long_setup(m, p, c.sector, self.cfg)
+            ok = [r.startswith("PASS") for r in lv.reasons]
+            growth_ok, quality_ok, price_ok = all(ok[:2]), all(ok[2:-1]), ok[-1]
+            f["long_revenue_rule"] += ok[0]
+            f["long_eps_rule"] += ok[1]
+            f["long_cash_rules"] += quality_ok
+            f["long_drawdown_rule"] += price_ok
+            f["long_growth"] += growth_ok
+            f["long_growth_cash"] += growth_ok and quality_ok
+            f["long_setup"] += lv.passed
             if lv.passed:
                 cat, ev = catalysts.score(self._events(c, date), cc["long_weights"])
                 cand = Candidate(t, "long", c.name, c.sector, cat + growth.get(t, 0.0), cat, p["raw_close"],
@@ -114,6 +143,13 @@ class Screener:
                 if cand.has_catalyst or not cc["require_for_long"]:
                     longs.append(cand)
             sv = rules.short_setup(m, p, c.sector, self.cfg, cutoff)
+            sok = [r.startswith("PASS") for r in sv.reasons if r[:5] in ("PASS ", "FAIL ")]
+            fund_ok = sv.conditions_met >= self._short_need(c.sector)
+            for key, hit in zip(("short_revenue_slowing", "short_eps_falling", "short_cash_flow", "short_debt_rising"), sok[:4]):
+                f[key] += hit
+            f["short_runup_rule"] += sok[-1]
+            f["short_deterioration"] += fund_ok
+            f["short_setup"] += sv.passed
             if sv.passed:
                 cat, ev = catalysts.score(self._events(c, date), cc["short_weights"])
                 runup = p["ret_runup"] if pd.notna(p["ret_runup"]) else 0.0
@@ -123,7 +159,12 @@ class Screener:
                     shorts.append(cand)
         longs.sort(key=lambda x: -x.score)
         shorts.sort(key=lambda x: -x.score)
+        f["long_with_catalyst"], f["short_with_catalyst"] = len(longs), len(shorts)
+        self.last_funnel = f
         return longs, shorts
+
+    def _short_need(self, sector):
+        return self.cfg["financials"]["short"]["min_conditions"] if sector == "Financials" else self.cfg["short"]["min_conditions"]
 
     def setup_holds(self, ticker: str, side: str, date: pd.Timestamp, cutoff: float | None = None) -> tuple[bool, list[str]]:
         """Exit test: does the setup (without the catalyst requirement) still hold?"""

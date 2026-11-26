@@ -11,7 +11,7 @@ import yaml
 
 import json
 
-from . import backtest, config, dashboard, metrics, prices, universe
+from . import backtest, config, dashboard, diagnose, metrics, prices, universe
 from .screen import Candidate, Screener
 from .sec import SecClient
 
@@ -77,6 +77,22 @@ def cmd_backtest(args, cfg):
     (OUTPUT / f"backtest_{stamp}.json").write_text(json.dumps(dashboard.backtest_json(result, bench, rf_for_stats, cfg)))
     print(text)
     log(f"Saved reports to {OUTPUT}")
+
+
+def cmd_diagnose(args, cfg):
+    start = pd.Timestamp(args.start or cfg["backtest"]["start"])
+    end = pd.Timestamp(args.end) if args.end else None
+    sec, u, panel = _setup(cfg, start, args.tickers)
+    rf = prices.risk_free(cfg["data"]["cache_dir"], start.date().isoformat(), cfg["costs"]["fallback_risk_free"])
+    fetch = sec.archive_document if args.insiders else None
+    rows = diagnose.run(u, panel, cfg, rf, start, end, insider_fetch=fetch, log=log)
+    text = diagnose.markdown(rows)
+    OUTPUT.mkdir(exist_ok=True)
+    stamp = date.today().isoformat()
+    (OUTPUT / f"diagnose_{stamp}.md").write_text(text)
+    (OUTPUT / f"diagnose_{stamp}.json").write_text(json.dumps(dashboard._clean(rows)))
+    print(text)
+    log(f"Saved {OUTPUT / f'diagnose_{stamp}.md'}")
 
 
 KNOWN_BIASES = """\
@@ -149,9 +165,13 @@ def main(argv=None):
     b.add_argument("--end")
     b.add_argument("--no-insiders", action="store_true", help="skip Form 4 downloads (faster, fewer catalysts)")
     b.add_argument("--verbose", action="store_true")
+    g = sub.add_parser("diagnose", help="relax one rule at a time and count trades, to find the bottleneck")
+    g.add_argument("--start")
+    g.add_argument("--end")
+    g.add_argument("--insiders", action="store_true", help="include Form 4 insider catalysts (slow)")
     d = sub.add_parser("dashboard", help="build output/dashboard.html from the latest scan and backtest")
     d.add_argument("--data-access", default="ok", choices=["ok", "blocked", "unknown"],
                    help="shown on the dashboard's status bar")
     args = ap.parse_args(argv)
     cfg = config.load(args.config, args.set)
-    {"scan": cmd_scan, "backtest": cmd_backtest, "dashboard": cmd_dashboard}[args.cmd](args, cfg)
+    {"scan": cmd_scan, "backtest": cmd_backtest, "diagnose": cmd_diagnose, "dashboard": cmd_dashboard}[args.cmd](args, cfg)

@@ -76,7 +76,17 @@ def backtest_json(result, bench: dict[str, pd.Series], rf, cfg) -> dict:
         "invested_share": float((result.gross_exposure > 0).mean()),
         "trades": [t.__dict__ for t in result.trades][-200:],
         "exit_mode": cfg["portfolio"]["exit_mode"],
+        "funnel": _funnel_json(result.signals),
     })
+
+
+def _funnel_json(signals) -> dict | None:
+    table, summary = metrics.funnel_summary(signals)
+    if table.empty:
+        return None
+    rows = [{"key": k, "label": metrics.FUNNEL_LABELS[k], "avg": float(r["avg_per_week"]), "share": float(r["weeks_with_any"])}
+            for k, r in table.iterrows()]
+    return {"rows": rows, **summary}
 
 
 def example_json(cfg: dict) -> dict:
@@ -144,6 +154,7 @@ def build(cfg: dict, output: Path, data_access: str = "unknown") -> Path:
         "unconfirmed": unconfirmed(),
         "scan": _latest(output, "scan"),
         "backtest": _latest(output, "backtest"),
+        "diagnose": _latest(output, "diagnose"),
         "example": example_json(cfg),
     })
     html = TEMPLATE.read_text().replace("/*__DATA__*/null", json.dumps(data, separators=(",", ":")))

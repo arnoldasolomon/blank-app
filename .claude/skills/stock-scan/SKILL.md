@@ -18,7 +18,9 @@ description: Run the catalyst long/short screener (strategy/) for today, or a ba
    Do not recommend trades beyond what the report shows; the user makes the final call.
 5. Rebuild the dashboard with `python -m catalyst_ls dashboard` after a scan or backtest. If an artifact for it was
    published before, republish `strategy/output/dashboard.html` to the same artifact URL.
-6. For a backtest: `python -m catalyst_ls backtest [--start YYYY-MM-DD] [--no-insiders]`. Report the
+6. If the user asks why few or no trades happen, run `python -m catalyst_ls diagnose [--start YYYY-MM-DD]` and report
+   the variants table plus the "Where candidates drop out" section of the backtest report.
+7. For a backtest: `python -m catalyst_ls backtest [--start YYYY-MM-DD] [--no-insiders]`. Report the
    strategy vs SPY/QQQ/^IXIC table, trade count and the "Known biases" section verbatim.
 
 If SEC or Yahoo requests fail with 403 or connection errors, the environment's network policy is blocking
